@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInAs(patientId) {
+      return request.auth != null && request.auth.uid == patientId;
+    }
+
+    match /patients/{patientId} {
+      allow create: if signedInAs(patientId)
+        && request.resource.data.uid == patientId
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'createdAt']);
+      allow read: if signedInAs(patientId);
+      allow update: if signedInAs(patientId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone']);
+      allow delete: if false;
+    }
+
+    match /doctors/{doctorId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    match /hospitals/{hospitalId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    match /healthServices/{serviceId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
+    match /appointments/{appointmentId} {
+      allow read: if request.auth != null && resource.data.patientId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /appointmentSlots/{slotId} {
+      allow read, write: if false;
+    }
+
+    match /medicalRecords/{recordId} {
+      allow read: if request.auth != null && resource.data.patientId == request.auth.uid;
+      allow create: if request.auth != null
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['patientId', 'category', 'title', 'details', 'updatedAt']);
+      allow update: if request.auth != null
+        && resource.data.patientId == request.auth.uid
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category', 'title', 'details', 'updatedAt']);
+      allow delete: if request.auth != null && resource.data.patientId == request.auth.uid;
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if request.auth != null && resource.data.patientId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /supportRequests/{requestId} {
+      allow create: if request.auth != null
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['patientId', 'email', 'message', 'createdAt']);
+      allow read: if request.auth != null && resource.data.patientId == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,18 +1,27 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { Stack } from 'expo-router';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { AppProvider } from '@/contexts/AppContext';
 
-SplashScreen.preventAutoHideAsync();
-
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+export default function RootLayout() {
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <AppProvider>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F5F8FC' } }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(auth)" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="doctor/[id]" />
+        <Stack.Screen name="hospital/[id]" />
+        <Stack.Screen name="booking/new" />
+        <Stack.Screen name="booking/confirmed" />
+        <Stack.Screen name="booking/cancel/[id]" />
+        <Stack.Screen name="services" />
+        <Stack.Screen name="medical-history" />
+        <Stack.Screen name="wellness" />
+        <Stack.Screen name="support" />
+        <Stack.Screen name="support/confirmed" />
+        <Stack.Screen name="profile/edit" />
+        <Stack.Screen name="reset-password" />
+      </Stack>
+    </AppProvider>
   );
 }
