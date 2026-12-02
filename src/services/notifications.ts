@@ -1,14 +1,27 @@
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { Timestamp } from 'firebase/firestore';
 
-import { demoNotifications } from '@/data/demo';
-import { firestore } from '@/firebase/config';
+import { watchPatientCollection } from '@/services/firestoreRead';
 import type { AppNotification } from '@/types/models';
 
-export async function listNotifications(uid?: string): Promise<AppNotification[]> {
-  if (firestore && uid) {
-    const noticesQuery = query(collection(firestore, 'notifications'), where('patientId', '==', uid));
-    const snapshot = await getDocs(noticesQuery);
-    return snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }) as AppNotification);
-  }
-  return demoNotifications;
+export function watchNotifications(uid: string) {
+  return watchPatientCollection<AppNotification>('notifications', uid, (id, data, reportInvalid) => {
+    const { title, message, icon, color, createdAt, isRead, read, readAt, appointmentId } = data;
+    if (typeof title !== 'string') {
+      reportInvalid?.({ field: 'title', expected: 'String', actual: title, reason: 'Required notification title must be a string.' });
+      return null;
+    }
+    if (typeof message !== 'string') {
+      reportInvalid?.({ field: 'message', expected: 'String', actual: message, reason: 'Required notification message must be a string.' });
+      return null;
+    }
+    const date = createdAt instanceof Timestamp ? createdAt.toDate().toISOString() : createdAt;
+    return {
+      id, title, message,
+      appointmentId: typeof appointmentId === 'string' ? appointmentId : undefined,
+      icon: typeof icon === 'string' ? icon : 'bell',
+      color: typeof color === 'string' ? color : '',
+      createdAt: typeof date === 'string' ? date : '',
+      isRead: isRead === true || read === true || Boolean(readAt),
+    };
+  }, (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 }

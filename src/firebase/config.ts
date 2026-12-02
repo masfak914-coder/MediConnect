@@ -1,9 +1,11 @@
 
 import { getApp, getApps, initializeApp, type FirebaseOptions } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
-import { getFunctions } from 'firebase/functions';
+import { getFirestore, setLogLevel } from 'firebase/firestore';
 
 import { createFirebaseAuth } from './authPersistence';
+
+// The SDK transport logs include request URLs. Log sanitized read errors at the call site.
+setLogLevel('silent');
 
 const firebaseConfig: FirebaseOptions = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
@@ -15,7 +17,7 @@ const firebaseConfig: FirebaseOptions = {
   measurementId: process.env.EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
-export const isFirebaseConfigured = Boolean(
+const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey
   && firebaseConfig.authDomain
   && firebaseConfig.projectId
@@ -23,12 +25,11 @@ export const isFirebaseConfigured = Boolean(
 );
 
 const firebaseApp = isFirebaseConfigured
-  ? getApps().length
+  ? getApps().some((app) => app.name === '[DEFAULT]')
     ? getApp()
     : initializeApp(firebaseConfig)
   : null;
 const firebaseAuth = firebaseApp ? createFirebaseAuth(firebaseApp) : null;
 const firestore = firebaseApp ? getFirestore(firebaseApp) : null;
-const cloudFunctions = firebaseApp ? getFunctions(firebaseApp) : null;
 
-export { firebaseApp, firebaseAuth, firestore, cloudFunctions };
+export { firebaseApp, firebaseAuth, firestore };

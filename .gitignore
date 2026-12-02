@@ -34,7 +34,22 @@ yarn-error.*
 .env
 .env.*
 !.env.example
-.env*.local
+
+# Firebase and Google credentials
+*service-account*.json
+*serviceAccount*.json
+*service_account*.json
+*firebase-adminsdk*.json
+application_default_credentials.json
+credentials.json
+google-services.json
+GoogleService-Info.plist
+
+# Firebase CLI and emulator output
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
 
 # typescript
 *.tsbuildinfo
@@ -42,6 +57,6 @@ yarn-error.*
 example
 
 # generated native folders
-/ios
-/android
+/ios/
+/android/
 /functions/lib/

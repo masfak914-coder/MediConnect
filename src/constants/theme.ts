@@ -2,13 +2,16 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
+const background = '#F7F9FC';
+const muted = '#64748B';
+
 export const Colors = {
   light: {
     text: '#202D43',
-    background: '#F5F8FC',
+    background,
     backgroundElement: '#FFFFFF',
     backgroundSelected: '#EAF3FF',
-    textSecondary: '#667C99',
+    textSecondary: muted,
   },
   dark: {
     text: '#FFFFFF',
@@ -19,11 +22,12 @@ export const Colors = {
   },
   primary: '#1976D2',
   navy: '#163D73',
-  background: '#F5F8FC',
+  brandText: '#123B70',
+  background,
   paleBlue: '#EAF3FF',
   white: '#FFFFFF',
   ink: '#202D43',
-  muted: '#667C99',
+  muted,
   border: '#DCE6F2',
   cyan: '#19B8D7',
   green: '#16A765',
@@ -57,4 +61,5 @@ export const Radius = {
   small: 12,
   medium: 16,
   large: 22,
+  extraLarge: 32,
 } as const;

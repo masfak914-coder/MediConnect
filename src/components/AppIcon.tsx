@@ -28,6 +28,8 @@ const symbols: Record<string, ComponentProps<typeof SymbolView>['name']> = {
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
   document: { ios: 'doc.text', android: 'description', web: 'description' },
   help: { ios: 'questionmark.circle', android: 'help_outline', web: 'help_outline' },
+  lock: { ios: 'lock', android: 'lock', web: 'lock' },
+  message: { ios: 'checkmark.bubble', android: 'chat', web: 'chat' },
   logout: { ios: 'rectangle.portrait.and.arrow.right', android: 'logout', web: 'logout' },
   edit: { ios: 'pencil', android: 'edit', web: 'edit' },
   video: { ios: 'video', android: 'videocam', web: 'videocam' },
@@ -39,7 +41,7 @@ const symbols: Record<string, ComponentProps<typeof SymbolView>['name']> = {
 export function AppIcon({ name, color = '#1976D2', size = 22 }: Props) {
   return (
     <SymbolView
-      name={symbols[name] ?? symbols.document}
+      name={Object.hasOwn(symbols, name) ? symbols[name] : symbols.document}
       tintColor={String(color)}
       size={size}
     />

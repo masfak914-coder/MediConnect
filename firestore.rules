@@ -5,37 +5,334 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == patientId;
     }
 
+    function reservationPath(reservationId) {
+      return /databases/$(database)/documents/appointmentReservations/$(reservationId);
+    }
+
+    function appointmentPath(appointmentId) {
+      return /databases/$(database)/documents/appointments/$(appointmentId);
+    }
+
+    function doctorPath(doctorId) {
+      return /databases/$(database)/documents/doctors/$(doctorId);
+    }
+
+    function hospitalPath(hospitalId) {
+      return /databases/$(database)/documents/hospitals/$(hospitalId);
+    }
+
+    function doctorSchedulePath(doctorId) {
+      return /databases/$(database)/documents/doctorSchedules/$(doctorId);
+    }
+
+    function healthcareServicePath(serviceId) {
+      return /databases/$(database)/documents/healthcareServices/$(serviceId);
+    }
+
+    function serviceBookingSettingsPath() {
+      return /databases/$(database)/documents/bookingSettings/services;
+    }
+
+    function validServiceBookingSettings() {
+      return exists(serviceBookingSettingsPath())
+        && get(serviceBookingSettingsPath()).data.active == true
+        && get(serviceBookingSettingsPath()).data.bookingWindowDays is int
+        && get(serviceBookingSettingsPath()).data.bookingWindowDays > 0
+        && get(serviceBookingSettingsPath()).data.timezone is string
+        && get(serviceBookingSettingsPath()).data.morningTime is string
+        && get(serviceBookingSettingsPath()).data.morningTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && get(serviceBookingSettingsPath()).data.afternoonTime is string
+        && get(serviceBookingSettingsPath()).data.afternoonTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && get(serviceBookingSettingsPath()).data.morningTime != get(serviceBookingSettingsPath()).data.afternoonTime;
+    }
+
+    function validServiceDetails(bookingData) {
+      return bookingData.serviceId is string
+        && exists(healthcareServicePath(bookingData.serviceId))
+        && get(healthcareServicePath(bookingData.serviceId)).data.get('isActive', true) != false
+        && bookingData.serviceName == get(healthcareServicePath(bookingData.serviceId)).data.name
+        && bookingData.serviceCategory == get(healthcareServicePath(bookingData.serviceId)).data.category
+        && bookingData.price == get(healthcareServicePath(bookingData.serviceId)).data.price;
+    }
+
+    function validServiceBookingFields(bookingData) {
+      return bookingData.keys().hasAll([
+          'patientId', 'serviceId', 'serviceName', 'serviceCategory', 'date', 'time', 'session',
+          'timezone', 'price', 'status', 'createdAt', 'updatedAt'
+        ])
+        && bookingData.keys().hasOnly([
+          'patientId', 'serviceId', 'serviceName', 'serviceCategory', 'date', 'time', 'session',
+          'timezone', 'price', 'status', 'createdAt', 'updatedAt'
+        ])
+        && bookingData.patientId is string
+        && bookingData.serviceName is string
+        && bookingData.serviceCategory in ['Lab test', 'Health package']
+        && bookingData.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && bookingData.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && bookingData.session in ['Morning', 'Afternoon']
+        && bookingData.time == (
+          bookingData.session == 'Morning'
+            ? get(serviceBookingSettingsPath()).data.morningTime
+            : get(serviceBookingSettingsPath()).data.afternoonTime
+        )
+        && bookingData.timezone is string
+        && bookingData.timezone == get(serviceBookingSettingsPath()).data.timezone
+        && bookingData.price is number
+        && bookingData.price >= 0
+        && validServiceDetails(bookingData);
+    }
+
+    function validCatalogDetails(appointmentData) {
+      return appointmentData.doctorId is string
+        && appointmentData.hospitalId is string
+        && exists(doctorPath(appointmentData.doctorId))
+        && exists(hospitalPath(appointmentData.hospitalId))
+        && appointmentData.doctorName == get(doctorPath(appointmentData.doctorId)).data.name
+        && appointmentData.specialty == get(doctorPath(appointmentData.doctorId)).data.specialty
+        && appointmentData.hospitalId == get(doctorPath(appointmentData.doctorId)).data.hospitalId
+        && appointmentData.hospital == get(hospitalPath(appointmentData.hospitalId)).data.name
+        && appointmentData.fee == get(doctorPath(appointmentData.doctorId)).data.fee;
+    }
+
+    function reservationMatches(reservationId, appointmentId, appointmentData) {
+      return reservationId == appointmentData.doctorId + '_' + appointmentData.date + '_' + appointmentData.time
+        && existsAfter(reservationPath(reservationId))
+        && getAfter(reservationPath(reservationId)).data.appointmentId == appointmentId
+        && getAfter(reservationPath(reservationId)).data.doctorId == appointmentData.doctorId
+        && getAfter(reservationPath(reservationId)).data.date == appointmentData.date
+        && getAfter(reservationPath(reservationId)).data.time == appointmentData.time;
+    }
+
+    function scheduledTimeMatches(appointmentData) {
+      return exists(doctorSchedulePath(appointmentData.doctorId))
+        && get(doctorSchedulePath(appointmentData.doctorId)).data.doctorId == appointmentData.doctorId
+        && get(doctorSchedulePath(appointmentData.doctorId)).data.active == true
+        && get(doctorSchedulePath(appointmentData.doctorId)).data.schedule.keys().hasAny([appointmentData.date])
+        && (appointmentData.time in get(doctorSchedulePath(appointmentData.doctorId)).data.schedule[appointmentData.date]);
+    }
+
+    function validPersonalDetails(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.phone is string && data.phone.matches('^[+]?[0-9]{7,15}$');
+    }
+
     match /patients/{patientId} {
       allow create: if signedInAs(patientId)
+        && request.resource.data.keys().hasAll(['uid', 'name', 'email', 'phone', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'createdAt'])
         && request.resource.data.uid == patientId
-        && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'createdAt']);
-      allow read: if signedInAs(patientId);
+        && request.resource.data.email is string
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && validPersonalDetails(request.resource.data);
+      allow get: if signedInAs(patientId);
       allow update: if signedInAs(patientId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone']);
-      allow delete: if false;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone'])
+        && validPersonalDetails(request.resource.data);
     }
 
     match /doctors/{doctorId} {
-      allow read: if request.auth != null;
+      allow read: if true;
+      allow write: if false;
+
+      match /publishedDoctorSlots/{slotId} {
+        // Legacy Functions schedule path; the current app uses src/data/bookingSchedule.ts.
+        allow get, list: if request.auth != null;
+        allow write: if false;
+      }
+    }
+
+    match /doctorSchedules/{doctorId} {
+      allow get: if request.auth != null;
+      allow list: if false;
       allow write: if false;
     }
 
     match /hospitals/{hospitalId} {
-      allow read: if request.auth != null;
+      allow read: if true;
       allow write: if false;
     }
 
+    match /healthcareServices/{serviceId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /bookingSettings/{settingsId} {
+      allow get: if settingsId == 'services' && request.auth != null;
+      allow list: if false;
+      allow write: if settingsId == 'services'
+        && request.auth != null
+        && request.auth.token.admin == true;
+    }
+
+    match /serviceBookings/{bookingId} {
+      allow get, list: if signedInAs(resource.data.patientId);
+      allow create: if request.auth != null
+        && validServiceBookingSettings()
+        && validServiceBookingFields(request.resource.data)
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.timezone == get(serviceBookingSettingsPath()).data.timezone
+        && request.resource.data.status == 'Requested'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if signedInAs(resource.data.patientId)
+        && resource.data.status == 'Requested'
+        && request.resource.data.patientId == resource.data.patientId
+        && request.resource.data.serviceId == resource.data.serviceId
+        && request.resource.data.serviceName == resource.data.serviceName
+        && request.resource.data.serviceCategory == resource.data.serviceCategory
+        && request.resource.data.price == resource.data.price
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'date', 'time', 'session', 'timezone', 'status', 'updatedAt'
+        ])
+        && (
+          request.resource.data.status == 'Cancelled'
+          && request.resource.data.timezone == resource.data.timezone
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ||
+          request.resource.data.status == 'Requested'
+          && validServiceBookingSettings()
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && request.resource.data.session in ['Morning', 'Afternoon']
+          && request.resource.data.time == (
+            request.resource.data.session == 'Morning'
+              ? get(serviceBookingSettingsPath()).data.morningTime
+              : get(serviceBookingSettingsPath()).data.afternoonTime
+          )
+          && request.resource.data.timezone == get(serviceBookingSettingsPath()).data.timezone
+        );
+      allow delete: if false;
+    }
+
+    // Legacy catalog paths retained for existing clients during migration.
     match /healthServices/{serviceId} {
-      allow read: if request.auth != null;
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /healthcarePackages/{packageId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /healthTips/{tipId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /faqs/{faqId} {
+      allow read: if true;
       allow write: if false;
     }
 
     match /appointments/{appointmentId} {
-      allow read: if request.auth != null && resource.data.patientId == request.auth.uid;
-      allow write: if false;
+      // Lists must constrain patientId to the authenticated UID.
+      allow get, list: if signedInAs(resource.data.patientId);
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll([
+          'patientId', 'doctorId', 'doctorName', 'specialty', 'hospital', 'hospitalId',
+          'date', 'time', 'consultationType', 'fee', 'status', 'reservationId', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'patientId', 'doctorId', 'doctorName', 'specialty', 'hospital', 'hospitalId',
+          'date', 'time', 'consultationType', 'fee', 'status', 'reservationId', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.doctorId is string
+        && request.resource.data.doctorName is string
+        && request.resource.data.specialty is string
+        && request.resource.data.hospital is string
+        && request.resource.data.hospitalId is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && request.resource.data.consultationType in ['In-person', 'Online']
+        && request.resource.data.fee is number
+        && request.resource.data.fee >= 0
+        && request.resource.data.status == 'Confirmed'
+        && request.resource.data.reservationId is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && validCatalogDetails(request.resource.data)
+        && scheduledTimeMatches(request.resource.data)
+        && reservationMatches(request.resource.data.reservationId, appointmentId, request.resource.data);
+
+      allow update: if signedInAs(resource.data.patientId)
+        && resource.data.status == 'Confirmed'
+        && request.resource.data.patientId == resource.data.patientId
+        && request.resource.data.doctorId == resource.data.doctorId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'doctorName', 'specialty', 'hospital', 'hospitalId', 'date', 'time',
+          'consultationType', 'fee', 'reservationId', 'status', 'updatedAt', 'cancelledAt'
+        ])
+        && request.resource.data.updatedAt == request.time
+        && (
+          request.resource.data.status == 'Cancelled'
+          && request.resource.data.cancelledAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt', 'cancelledAt'])
+          && (!resource.data.keys().hasAny(['reservationId'])
+            || !existsAfter(reservationPath(resource.data.reservationId)))
+          ||
+          request.resource.data.status == 'Confirmed'
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+          && request.resource.data.consultationType in ['In-person', 'Online']
+          && request.resource.data.fee is number
+          && request.resource.data.reservationId is string
+          && validCatalogDetails(request.resource.data)
+          && scheduledTimeMatches(request.resource.data)
+          && reservationMatches(request.resource.data.reservationId, appointmentId, request.resource.data)
+          && (!resource.data.keys().hasAny(['reservationId'])
+            || resource.data.reservationId == request.resource.data.reservationId
+            || !existsAfter(reservationPath(resource.data.reservationId)))
+        );
+      allow delete: if false;
+    }
+
+    // Reservation reads reveal only occupied doctor/date/time combinations.
+    // A transaction creates the appointment and reservation together.
+    match /appointmentReservations/{reservationId} {
+      allow get: if request.auth != null;
+      allow list: if false;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasAll(['appointmentId', 'doctorId', 'date', 'time', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['appointmentId', 'doctorId', 'date', 'time', 'createdAt'])
+        && request.resource.data.appointmentId is string
+        && request.resource.data.doctorId is string
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && request.resource.data.createdAt == request.time
+        && reservationId == request.resource.data.doctorId + '_' + request.resource.data.date + '_' + request.resource.data.time
+        && existsAfter(appointmentPath(request.resource.data.appointmentId))
+        && getAfter(appointmentPath(request.resource.data.appointmentId)).data.patientId == request.auth.uid
+        && getAfter(appointmentPath(request.resource.data.appointmentId)).data.reservationId == reservationId
+        && getAfter(appointmentPath(request.resource.data.appointmentId)).data.doctorId == request.resource.data.doctorId
+        && getAfter(appointmentPath(request.resource.data.appointmentId)).data.date == request.resource.data.date
+        && getAfter(appointmentPath(request.resource.data.appointmentId)).data.time == request.resource.data.time;
+      allow delete: if request.auth != null
+        && existsAfter(appointmentPath(resource.data.appointmentId))
+        && getAfter(appointmentPath(resource.data.appointmentId)).data.patientId == request.auth.uid
+        && (
+          getAfter(appointmentPath(resource.data.appointmentId)).data.status == 'Cancelled'
+          || getAfter(appointmentPath(resource.data.appointmentId)).data.reservationId != reservationId
+        );
+      allow update: if false;
     }
 
     match /appointmentSlots/{slotId} {
+      allow read, write: if false;
+    }
+
+    match /doctorSlots/{slotId} {
+      // Legacy Functions slot inventory remains inaccessible to clients.
+      allow read, write: if false;
+    }
+
+    match /appointmentOperations/{operationId} {
+      // Legacy Functions idempotency records remain inaccessible to clients.
       allow read, write: if false;
     }
 
@@ -52,7 +349,7 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
-      allow read: if request.auth != null && resource.data.patientId == request.auth.uid;
+      allow get, list: if signedInAs(resource.data.patientId);
       allow write: if false;
     }
 

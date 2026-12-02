@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { KeyboardTypeOptions } from 'react-native';
+import type { KeyboardTypeOptions, TextInputProps } from 'react-native';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Colors, Radius, Spacing } from '@/constants/theme';
@@ -15,6 +15,7 @@ type Props = {
   error?: string;
   multiline?: boolean;
   editable?: boolean;
+  autoComplete?: TextInputProps['autoComplete'];
 };
 
 export function AppInput({
@@ -28,6 +29,7 @@ export function AppInput({
   error,
   multiline,
   editable = true,
+  autoComplete,
 }: Props) {
   const [visible, setVisible] = useState(false);
   return (
@@ -44,12 +46,14 @@ export function AppInput({
           secureTextEntry={secureTextEntry && !visible}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
+          autoComplete={autoComplete}
+          underlineColorAndroid="transparent"
           multiline={multiline}
           editable={editable}
           textAlignVertical={multiline ? 'top' : 'center'}
         />
         {secureTextEntry ? (
-          <Pressable accessibilityRole="button" onPress={() => setVisible((current) => !current)} style={styles.show}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`} onPress={() => setVisible((current) => !current)} style={styles.show}>
             <Text style={styles.showLabel}>{visible ? 'Hide' : 'Show'}</Text>
           </Pressable>
         ) : null}
@@ -72,11 +76,11 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     backgroundColor: Colors.white,
   },
-  input: { flex: 1, paddingVertical: 0, color: Colors.ink, fontSize: 15 },
-  multiline: { minHeight: 120, alignItems: 'flex-start', paddingTop: 14 },
+  input: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 8, color: Colors.ink, fontSize: 15 },
+  multiline: { minHeight: 120, alignItems: 'flex-start', paddingTop: 8 },
   multilineInput: { minHeight: 96 },
   invalid: { borderColor: Colors.red },
   error: { color: Colors.red, fontSize: 12 },
-  show: { paddingLeft: 12, paddingVertical: 10 },
+  show: { minHeight: 44, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center', paddingLeft: 8 },
   showLabel: { color: Colors.primary, fontSize: 12, fontWeight: '700' },
 });

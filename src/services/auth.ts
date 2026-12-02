@@ -3,78 +3,71 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
-  updateProfile,
 } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
 
-import { firebaseAuth, firestore } from '@/firebase/config';
-import type { AppUser } from '@/types/models';
+import { firebaseAuth } from '@/firebase/config';
 
-export async function registerAccount(input: {
-  name: string;
-  email: string;
-  phone: string;
-  password: string;
-}): Promise<AppUser> {
-  if (!firebaseAuth || !firestore) {
-    return {
-      uid: `demo-${Date.now()}`,
-      name: input.name.trim(),
-      email: input.email.trim().toLowerCase(),
-      phone: input.phone.trim(),
-      mode: 'demo',
-    };
-  }
-
-  const credential = await createUserWithEmailAndPassword(
-    firebaseAuth,
-    input.email.trim().toLowerCase(),
-    input.password,
-  );
-  await updateProfile(credential.user, { displayName: input.name.trim() });
-  await setDoc(doc(firestore, 'patients', credential.user.uid), {
-    uid: credential.user.uid,
-    name: input.name.trim(),
-    email: input.email.trim().toLowerCase(),
-    phone: input.phone.trim(),
-    createdAt: new Date().toISOString(),
-  });
-
-  return {
-    uid: credential.user.uid,
-    name: input.name.trim(),
-    email: input.email.trim().toLowerCase(),
-    phone: input.phone.trim(),
-    mode: 'firebase',
-  };
+function requireAuth() {
+  if (!firebaseAuth) throw new Error('Firebase is not configured. Check your project settings and restart MediConnect.');
+  return firebaseAuth;
 }
 
-export async function loginWithEmail(email: string, password: string): Promise<AppUser> {
-  if (!firebaseAuth) {
-    throw new Error('Firebase is not configured. Choose Continue with Demo to enter the application.');
-  }
+export function isValidEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
 
-  const credential = await signInWithEmailAndPassword(
-    firebaseAuth,
-    email.trim().toLowerCase(),
-    password,
-  );
+export async function registerAccount(email: string, password: string) {
+  const credential = await createUserWithEmailAndPassword(requireAuth(), email.trim().toLowerCase(), password);
+  return credential.user;
+}
 
-  return {
-    uid: credential.user.uid,
-    name: credential.user.displayName ?? credential.user.email?.split('@')[0] ?? 'Patient',
-    email: credential.user.email ?? email.trim(),
-    phone: '',
-    mode: 'firebase',
-  };
+export async function loginWithEmail(email: string, password: string): Promise<void> {
+  await signInWithEmailAndPassword(requireAuth(), email.trim().toLowerCase(), password);
 }
 
 export async function requestPasswordReset(email: string): Promise<void> {
-  if (firebaseAuth) {
-    await sendPasswordResetEmail(firebaseAuth, email.trim().toLowerCase());
+  try {
+    await sendPasswordResetEmail(requireAuth(), email.trim().toLowerCase());
+  } catch (error) {
+    if (getErrorCode(error) !== 'auth/user-not-found') throw error;
   }
 }
 
 export async function logout(): Promise<void> {
-  if (firebaseAuth) await signOut(firebaseAuth);
+  await signOut(requireAuth());
+}
+
+function getErrorCode(error: unknown) {
+  return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+}
+
+export function authErrorMessage(error: unknown, fallback: string) {
+  const code = getErrorCode(error);
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Email or password is incorrect.';
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/email-already-in-use':
+      return 'This email is already registered. Log in or reset your password.';
+    case 'auth/weak-password':
+    case 'auth/password-does-not-meet-requirements':
+      return 'Choose a stronger password that meets the account password requirements.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Wait a few minutes and try again.';
+    case 'auth/network-request-failed':
+    case 'unavailable':
+      return 'Check your internet connection and try again.';
+    case 'auth/user-disabled':
+      return 'This account is disabled. Contact MediConnect support.';
+    case 'auth/operation-not-allowed':
+      return 'Email and password sign-in is unavailable. Contact MediConnect support.';
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+      return 'MediConnect could not connect to its Firebase project. Check the project settings.';
+    default:
+      return error instanceof Error && !code ? error.message : fallback;
+  }
 }

@@ -1,14 +1,26 @@
-import { collection, getDocs } from 'firebase/firestore';
-
-import { hospitals } from '@/data/demo';
-import { firestore } from '@/firebase/config';
+import { watchCatalog, watchCatalogEntry, type CatalogReader } from '@/services/catalog';
 import type { Hospital } from '@/types/models';
 
-export async function listHospitals(): Promise<Hospital[]> {
-  if (!firestore) return hospitals;
-  const snapshot = await getDocs(collection(firestore, 'hospitals'));
-  return snapshot.empty ? hospitals : snapshot.docs.map((entry) => ({
-    id: entry.id,
-    ...entry.data(),
-  }) as Hospital);
-}
+const readHospital: CatalogReader<Hospital> = (data, reportInvalid) => {
+  const { name, city } = data;
+  if (typeof name !== 'string') {
+    reportInvalid?.({ field: 'name', expected: 'String', actual: name, reason: 'Required hospital name must be a string.' });
+    return null;
+  }
+  if (typeof city !== 'string') {
+    reportInvalid?.({ field: 'city', expected: 'String', actual: city, reason: 'Required hospital city must be a string.' });
+    return null;
+  }
+
+  return {
+    name, city,
+    address: typeof data.address === 'string' ? data.address : '',
+    phone: typeof data.phone === 'string' ? data.phone : '',
+    services: Array.isArray(data.services) ? data.services.filter((item): item is string => typeof item === 'string') : [],
+    color: typeof data.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color) ? data.color : '#EAF3FF',
+    imageUrl: typeof data.imageUrl === 'string' && data.imageUrl.startsWith('https://') ? data.imageUrl : undefined,
+  };
+};
+
+export const watchHospitals = watchCatalog('hospitals', readHospital);
+export const watchHospital = (id: string) => watchCatalogEntry('hospitals', id, readHospital);

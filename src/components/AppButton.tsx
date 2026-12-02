@@ -1,14 +1,16 @@
 import type { PropsWithChildren } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 
 import { Colors, Radius } from '@/constants/theme';
 
 type Props = PropsWithChildren<{
-  onPress: () => void;
+  onPress?: () => void;
   variant?: 'primary' | 'secondary' | 'danger' | 'quiet';
   disabled?: boolean;
   loading?: boolean;
   compact?: boolean;
+  style?: StyleProp<ViewStyle>;
+  labelStyle?: StyleProp<TextStyle>;
 }>;
 
 export function AppButton({
@@ -18,12 +20,17 @@ export function AppButton({
   disabled,
   loading,
   compact,
+  style,
+  labelStyle,
 }: Props) {
   const textColor = variant === 'primary' || variant === 'danger' ? Colors.white : Colors.navy;
+  const unavailable = disabled || loading || !onPress;
   return (
     <Pressable
       accessibilityRole="button"
-      disabled={disabled || loading}
+      accessibilityLabel={typeof children === 'string' ? children : undefined}
+      accessibilityState={{ disabled: unavailable, busy: loading }}
+      disabled={unavailable}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
@@ -32,12 +39,13 @@ export function AppButton({
         variant === 'secondary' ? styles.secondary : undefined,
         variant === 'danger' ? styles.danger : undefined,
         variant === 'quiet' ? styles.quiet : undefined,
-        (disabled || loading) ? styles.disabled : undefined,
-        pressed && !disabled && !loading ? styles.pressed : undefined,
+        style,
+        unavailable ? styles.disabled : undefined,
+        pressed && !unavailable ? styles.pressed : undefined,
       ]}
     >
       {loading ? <ActivityIndicator color={textColor} /> : (
-        <View style={styles.labelWrap}><Text style={[styles.label, { color: textColor }]}>{children}</Text></View>
+        <View style={styles.labelWrap}><Text style={[styles.label, { color: textColor }, labelStyle]}>{children}</Text></View>
       )}
     </Pressable>
   );
@@ -51,7 +59,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  compact: { minHeight: 42, paddingHorizontal: 16 },
+  compact: { minHeight: 44, paddingHorizontal: 16 },
   primary: {
     backgroundColor: Colors.primary,
     shadowColor: Colors.shadow,

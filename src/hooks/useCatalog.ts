@@ -1,48 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 
-import { doctors, healthServices, hospitals } from '@/data/demo';
-import { listDoctors } from '@/services/doctors';
-import { listHealthcareServices } from '@/services/healthcareServices';
-import { listHospitals } from '@/services/hospitals';
-import type { Doctor, HealthService, Hospital } from '@/types/models';
+import { useFirestoreRead } from '@/hooks/useFirestoreRead';
+import type { CatalogListener } from '@/services/catalog';
+import { watchFaqs, watchHealthTips } from '@/services/content';
+import { watchDoctor, watchDoctors, watchHospitalDoctors } from '@/services/doctors';
+import { watchHealthcareService, watchHealthcareServices } from '@/services/healthcareServices';
+import { watchHospital, watchHospitals } from '@/services/hospitals';
 
-type CatalogState<T> = {
-  items: T[];
-  error: string;
-};
+const emptyList: never[] = [];
 
-function useCatalog<T>(
-  load: () => Promise<T[]>,
-  fallback: T[],
-): CatalogState<T> {
-  const [items, setItems] = useState(fallback);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    load()
-      .then((result) => {
-        if (active) setItems(result);
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(reason instanceof Error ? reason.message : 'Unable to load healthcare information.');
-      });
-    return () => {
-      active = false;
-    };
-  }, [load]);
-
-  return { items, error };
+function useCatalogList<T>(source: string, listen: CatalogListener<T[]> | null) {
+  const { value: items, ...status } = useFirestoreRead(source, listen, emptyList);
+  return { items, ...status };
 }
 
-export function useDoctors() {
-  return useCatalog<Doctor>(listDoctors, doctors);
+function useCatalogEntry<T>(source: string, id: string | undefined, watch: (id: string) => CatalogListener<T | null>) {
+  const listen = useMemo(() => id ? watch(id) : null, [id, watch]);
+  const { value: item, ...status } = useFirestoreRead(source, listen, null);
+  return { item, ...status };
 }
 
-export function useHospitals() {
-  return useCatalog<Hospital>(listHospitals, hospitals);
-}
+export const useDoctors = () => useCatalogList('doctors', watchDoctors);
+export const useDoctor = (id?: string) => useCatalogEntry('doctors detail', id, watchDoctor);
+export const useHospitals = () => useCatalogList('hospitals', watchHospitals);
+export const useHospital = (id?: string) => useCatalogEntry('hospitals detail', id, watchHospital);
+export const useHealthcareServices = () => useCatalogList('healthcareServices', watchHealthcareServices);
+export const useHealthcareService = (id?: string) => useCatalogEntry('healthcareServices detail', id, watchHealthcareService);
+export const useHealthTips = () => useCatalogList('healthTips', watchHealthTips);
+export const useFaqs = () => useCatalogList('faqs', watchFaqs);
 
-export function useHealthcareServices() {
-  return useCatalog<HealthService>(listHealthcareServices, healthServices);
+export function useHospitalDoctors(id?: string) {
+  const listen = useMemo(() => id ? watchHospitalDoctors(id) : null, [id]);
+  return useCatalogList('doctors by hospitalId', listen);
 }

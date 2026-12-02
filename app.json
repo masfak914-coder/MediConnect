@@ -13,7 +13,7 @@
     "android": {
       "package": "com.mediconnect.app",
       "adaptiveIcon": {
-        "backgroundColor": "#F5F8FC",
+        "backgroundColor": "#F7F9FC",
         "foregroundImage": "./assets/logos/mediconnect-mark.png",
         "monochromeImage": "./assets/logos/mediconnect-mark.png"
       },
@@ -28,7 +28,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F5F8FC",
+          "backgroundColor": "#F7F9FC",
           "image": "./assets/logos/mediconnect-mark.png",
           "imageWidth": 180
         }
