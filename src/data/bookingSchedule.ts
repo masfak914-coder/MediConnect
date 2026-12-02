@@ -1,6 +1,7 @@
 import type { DoctorSchedule, ConsultationType } from '@/types/models';
 
 export const supportedConsultationTypes: ConsultationType[] = ['In-person', 'Online'];
+export const doctorAppointmentDurationMs = 30 * 60_000;
 
 const colomboDateFormatter = new Intl.DateTimeFormat('en', {
   timeZone: 'Asia/Colombo',

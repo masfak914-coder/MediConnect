@@ -4,7 +4,7 @@ const { initializeApp: initializeAdmin, deleteApp: deleteAdmin } = require('fire
 const { getFirestore: getAdminFirestore, Timestamp } = require('firebase-admin/firestore');
 const { initializeApp, deleteApp } = require('firebase/app');
 const { connectAuthEmulator, getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword } = require('firebase/auth');
-const { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer, getFirestore,
+const { collection, connectFirestoreEmulator, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore,
   query, setDoc, updateDoc, where } = require('firebase/firestore');
 const { connectFunctionsEmulator, getFunctions, httpsCallable } = require('firebase/functions');
 
@@ -126,6 +126,12 @@ test('emulated callables persist bookings, enforce capacity and privacy, and del
     assert.deepEqual(notices.docs.map((entry) => entry.data().title).sort(), [
       'Appointment cancelled', 'Appointment rescheduled', 'Booking confirmed',
     ]);
+    const confirmation = notices.docs.find((entry) => entry.data().title === 'Booking confirmed');
+    await deleteDoc(confirmation.ref);
+    assert.deepEqual(await winner.call('createAppointment', request), { appointmentId });
+    assert.equal((await admin.doc(confirmation.ref.path).get()).exists, false);
+    assert.equal((await getDocsFromServer(ownerList(restarted.db, 'notifications'))).size, 2);
+    assert.equal((await getDocFromServer(reservation)).data().status, 'Cancelled');
   } finally {
     await Promise.all(clients.map((app) => deleteApp(app)));
     await admin.terminate();

@@ -10,6 +10,7 @@ export default function TabsLayout() {
   const { bottom } = useSafeAreaInsets();
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: Colors.primary,

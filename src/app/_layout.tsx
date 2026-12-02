@@ -1,8 +1,10 @@
 import { Stack } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AppButton } from '@/components/AppButton';
+import { InAppPopupProvider } from '@/components/InAppPopups';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { Colors, Spacing } from '@/constants/theme';
 import { AppProvider, useApp } from '@/contexts/AppContext';
@@ -10,9 +12,13 @@ import { authErrorMessage } from '@/services/auth';
 
 export default function RootLayout() {
   return (
-    <AppProvider>
-      <AppNavigator />
-    </AppProvider>
+    <GestureHandlerRootView>
+      <InAppPopupProvider>
+        <AppProvider>
+          <AppNavigator />
+        </AppProvider>
+      </InAppPopupProvider>
+    </GestureHandlerRootView>
   );
 }
 

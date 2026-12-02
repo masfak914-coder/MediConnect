@@ -5,12 +5,23 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == patientId;
     }
 
+    function addsOwnerTimestamp(field) {
+      return signedInAs(resource.data.patientId)
+        && !resource.data.keys().hasAny([field])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([field])
+        && request.resource.data[field] == request.time;
+    }
+
     function reservationPath(reservationId) {
       return /databases/$(database)/documents/appointmentReservations/$(reservationId);
     }
 
     function appointmentPath(appointmentId) {
       return /databases/$(database)/documents/appointments/$(appointmentId);
+    }
+
+    function serviceBookingPath(bookingId) {
+      return /databases/$(database)/documents/serviceBookings/$(bookingId);
     }
 
     function doctorPath(doctorId) {
@@ -230,6 +241,33 @@ service cloud.firestore {
     }
 
     match /appointments/{appointmentId} {
+      function clinicStartsAt(booking) {
+        let day = booking.date.split('-');
+        let time = booking.time.split(' ');
+        let clock = time[0].split(':');
+        let hour = int(clock[0]);
+        let clinicHour = time.size() == 2 ? hour % 12 + (time[1] == 'PM' ? 12 : 0) : hour;
+        // The same UTC+05:30 clinic time used by the booking screen.
+        return timestamp.date(int(day[0]), int(day[1]), int(day[2]))
+          + duration.value(clinicHour * 60 + int(clock[1]) - 330, 'm');
+      }
+
+      function bookingStartsAt(booking) {
+        return booking.date is string && booking.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && booking.time is string
+          && (booking.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+            || booking.time.matches('^(0?[1-9]|1[0-2]):[0-5][0-9] (AM|PM)$'))
+          ? clinicStartsAt(booking) : booking.get('startsAt', null);
+      }
+
+      function appointmentHasEnded(booking) {
+        let start = bookingStartsAt(booking);
+        let savedEnd = booking.get('endsAt', null);
+        return start is timestamp
+          && (booking.get('startsAt', null) == start && savedEnd is timestamp && savedEnd > start
+            ? savedEnd : start + duration.value(30, 'm')) <= request.time;
+      }
+
       // Lists must constrain patientId to the authenticated UID.
       allow get, list: if signedInAs(resource.data.patientId);
       allow create: if request.auth != null
@@ -289,6 +327,9 @@ service cloud.firestore {
             || resource.data.reservationId == request.resource.data.reservationId
             || !existsAfter(reservationPath(resource.data.reservationId)))
         );
+      allow update: if addsOwnerTimestamp('hiddenFromHistoryAt')
+        && (resource.data.status in ['Cancelled', 'Completed']
+          || (resource.data.status == 'Confirmed' && appointmentHasEnded(resource.data)));
       allow delete: if false;
     }
 
@@ -349,8 +390,45 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
+      function matchesNewBooking(alert, path, expectedStatus) {
+        let booking = getAfter(path).data;
+        return !exists(path)
+          && booking.patientId == request.auth.uid
+          && booking.createdAt == request.time
+          && booking.status == expectedStatus
+          && (expectedStatus == 'Confirmed'
+            ? alert.title == 'Appointment Confirmed'
+              && alert.message == 'Your appointment with ' + booking.doctorName
+                + ' is confirmed for ' + booking.date + ' at ' + booking.time + ' (Sri Lanka time).'
+            : alert.title == 'Booking Request Submitted'
+              && alert.message == 'Your request for ' + booking.serviceName + ' on ' + booking.date
+                + ' at ' + booking.time + ' was submitted. Facility confirmation is pending.');
+      }
+
+      function validBookingNotification(alert) {
+        return alert.keys().hasAll([
+            'patientId', 'bookingType', 'bookingId', 'title', 'message', 'icon', 'isRead', 'createdAt'
+          ])
+          && alert.keys().hasOnly([
+            'patientId', 'bookingType', 'bookingId', 'title', 'message', 'icon', 'isRead', 'createdAt'
+          ])
+          && signedInAs(alert.patientId)
+          && alert.bookingType in ['appointment', 'service']
+          && alert.bookingId is string
+          && alert.bookingId.matches('^[a-zA-Z0-9]{20}$')
+          && notificationId == alert.bookingType + '_' + alert.bookingId
+          && alert.icon == 'calendar-check'
+          && alert.isRead == false
+          && alert.createdAt == request.time
+          && (alert.bookingType == 'appointment'
+            ? matchesNewBooking(alert, appointmentPath(alert.bookingId), 'Confirmed')
+            : matchesNewBooking(alert, serviceBookingPath(alert.bookingId), 'Requested'));
+      }
+
       allow get, list: if signedInAs(resource.data.patientId);
-      allow write: if false;
+      allow create: if validBookingNotification(request.resource.data);
+      allow update: if false;
+      allow delete: if signedInAs(resource.data.patientId);
     }
 
     match /supportRequests/{requestId} {

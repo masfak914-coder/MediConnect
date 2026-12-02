@@ -1,7 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { getAppointmentStart, getAvailableDates, getAvailableTimes, getReservationId, supportedConsultationTypes } from '@/data/bookingSchedule';
+import { doctorAppointmentDurationMs, getAppointmentStart, getAvailableDates, getAvailableTimes, getReservationId, supportedConsultationTypes } from '@/data/bookingSchedule';
 import { useFirestoreRead } from '@/hooks/useFirestoreRead';
 import { describeBookingFailure, isTimeReserved, watchPatientAppointment } from '@/services/appointments';
 import { watchDoctorSchedule } from '@/services/doctorSchedules';
@@ -35,7 +35,7 @@ export function useDoctorAvailability(doctorId?: string, requestedDate?: string)
     time,
     timeZone: 'Asia/Colombo',
     startsAt: getAppointmentStart(date, time),
-    endsAt: getAppointmentStart(date, time) + 30 * 60_000,
+    endsAt: getAppointmentStart(date, time) + doctorAppointmentDurationMs,
     consultationTypes: [...supportedConsultationTypes],
   })) : [], [date, doctorId, times]);
   const key = JSON.stringify([doctorId, date, candidates.map((slot) => slot.id)]);

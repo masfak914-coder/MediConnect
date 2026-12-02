@@ -9,8 +9,9 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 
-import { getAppointmentStart, getAvailableTimes, getReservationId, isValidScheduleDate, isValidScheduleTime, supportedConsultationTypes } from '@/data/bookingSchedule';
+import { doctorAppointmentDurationMs, getAppointmentStart, getAvailableTimes, getReservationId, isValidScheduleDate, isValidScheduleTime, supportedConsultationTypes } from '@/data/bookingSchedule';
 import { firebaseAuth, firestore } from '@/firebase/config';
+import { matchesSavedBooking, writeBookingNotification } from '@/services/bookingNotifications';
 import { readDoctorScheduleResult } from '@/services/doctorSchedules';
 import {
   describeFirestoreReadError,
@@ -68,6 +69,8 @@ function readAppointment(
     reservationId: typeof reservationId === 'string' ? reservationId : undefined,
     timeZone: typeof timeZone === 'string' ? timeZone : undefined,
     startsAt: data.startsAt instanceof Timestamp ? data.startsAt.toMillis() : undefined,
+    endsAt: data.endsAt instanceof Timestamp ? data.endsAt.toMillis() : undefined,
+    hiddenFromHistoryAt: data.hiddenFromHistoryAt instanceof Timestamp ? isoDate(data.hiddenFromHistoryAt) : undefined,
     specialty: typeof specialty === 'string' ? specialty : '',
     hospital: typeof hospital === 'string' ? hospital : '',
     createdAt: isoDate(data.createdAt) ?? '',
@@ -117,11 +120,20 @@ export function appointmentStartsAt(appointment: Appointment) {
   return Number.isFinite(fromClinicLabels) ? fromClinicLabels : appointment.startsAt ?? NaN;
 }
 
+export function canHideAppointmentFromHistory(appointment: Appointment, now = Date.now()) {
+  if (appointment.status === 'Cancelled' || appointment.status === 'Completed') return true;
+  const startsAt = appointmentStartsAt(appointment);
+  const endsAt = appointment.startsAt === startsAt && appointment.endsAt !== undefined && appointment.endsAt > startsAt
+    ? appointment.endsAt : startsAt + doctorAppointmentDurationMs;
+  return Number.isFinite(endsAt) && endsAt <= now;
+}
+
 export type BookingInput = {
   doctorId: string;
   date: string;
   time: string;
   consultationType: ConsultationType;
+  requestId?: string;
 };
 
 function activePatient() {
@@ -129,6 +141,23 @@ function activePatient() {
   const uid = firebaseAuth.currentUser?.uid;
   if (!uid) throw firestoreReadError('unauthenticated', 'Sign in to book an appointment.');
   return { db: firestore, uid };
+}
+
+export async function hideAppointmentFromHistory(id: string) {
+  const { db, uid } = activePatient();
+  const ref = doc(db, 'appointments', id);
+  await runTransaction(db, async (transaction) => {
+    const data = (await transaction.get(ref)).data();
+    if (data?.patientId !== uid || firebaseAuth?.currentUser?.uid !== uid) {
+      throw firestoreReadError('permission-denied', 'Only the appointment owner can hide it.');
+    }
+    if (data.hiddenFromHistoryAt instanceof Timestamp) return;
+    const appointment = readAppointment(id, data, uid);
+    if (!appointment || !canHideAppointmentFromHistory(appointment)) {
+      throw firestoreReadError('failed-precondition', 'Only a past appointment can be removed from history.');
+    }
+    transaction.update(ref, { hiddenFromHistoryAt: serverTimestamp() });
+  });
 }
 
 function invalidBookingRecord(collection: string, documentId: string, validation: FirestoreFieldValidation, message: string) {
@@ -164,9 +193,8 @@ export async function rescheduleAppointment(appointmentId: string, input: Bookin
 async function saveAppointment(input: BookingInput, existingAppointmentId?: string) {
   validateBookingInput(input);
   const { db, uid } = activePatient();
-  const appointmentRef = existingAppointmentId
-    ? doc(db, 'appointments', existingAppointmentId)
-    : doc(collection(db, 'appointments'));
+  const appointmentId = existingAppointmentId ?? input.requestId;
+  const appointmentRef = appointmentId ? doc(db, 'appointments', appointmentId) : doc(collection(db, 'appointments'));
   const doctorRef = doc(db, 'doctors', input.doctorId);
   const scheduleRef = doc(db, 'doctorSchedules', input.doctorId);
   const reservationId = getReservationId(input.doctorId, input.date, input.time);
@@ -284,6 +312,11 @@ async function saveAppointment(input: BookingInput, existingAppointmentId?: stri
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      writeBookingNotification(transaction, db, 'appointment', appointmentRef.id, uid, {
+        name: doctor.name,
+        date: input.date,
+        time: input.time,
+      });
       return;
     }
 
@@ -301,6 +334,16 @@ async function saveAppointment(input: BookingInput, existingAppointmentId?: stri
     });
 
     if (oldReservationRef && oldReservationExists) transaction.delete(oldReservationRef);
+  }).catch(async (error: unknown) => {
+    // A retry can follow a successful commit whose acknowledgement was lost.
+    if (existingAppointmentId || !input.requestId || !await matchesSavedBooking(appointmentRef, {
+      patientId: uid,
+      doctorId: input.doctorId,
+      date: input.date,
+      time: input.time,
+      consultationType: input.consultationType,
+      status: 'Confirmed',
+    })) throw error;
   });
 
   if (firebaseAuth?.currentUser?.uid !== uid) throw firestoreReadError('unauthenticated', 'The active account changed.');

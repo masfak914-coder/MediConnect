@@ -4,6 +4,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { AppButton } from '@/components/AppButton';
 import { ConfirmationScreen } from '@/components/ConfirmationScreen';
+import { useInAppPopups } from '@/components/InAppPopups';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ServiceBookingSessionPicker } from '@/components/ServiceBookingSessionPicker';
 import { SectionHeading } from '@/components/SectionHeading';
@@ -12,6 +13,7 @@ import { Colors, Radius, Spacing } from '@/constants/theme';
 import { formatServiceBookingDate, getAvailableServiceBookingSessions } from '@/data/serviceBookingSchedule';
 import { useApp } from '@/contexts/AppContext';
 import { useBookingClock } from '@/hooks/useBooking';
+import { useBookingRequestId } from '@/hooks/useBookingRequestId';
 import { useServiceBooking, useServiceBookingSettings } from '@/hooks/useServiceBooking';
 import { useHealthcareService } from '@/hooks/useCatalog';
 import { createServiceBooking, rescheduleServiceBooking } from '@/services/serviceBookings';
@@ -39,6 +41,8 @@ export function ServiceBookingPage() {
     || (!serviceIdParam && !bookingId)
     || Boolean(serviceIdParam && bookingId);
   const { user } = useApp();
+  const { showBookingPopup } = useInAppPopups();
+  const requestIdFor = useBookingRequestId(user?.uid);
   const settingsRead = useServiceBookingSettings();
   const bookingRead = useServiceBooking(bookingId, user?.uid);
   const serviceId = bookingId ? bookingRead.booking?.serviceId : serviceIdParam;
@@ -55,6 +59,7 @@ export function ServiceBookingPage() {
     rescheduled: boolean;
   } | undefined>(undefined);
   const initializedBooking = useRef<string | undefined>(undefined);
+  const inFlight = useRef(false);
 
   useEffect(() => {
     if (!bookingId || bookingRead.status !== 'ready' || !bookingRead.booking || initializedBooking.current === bookingId) return;
@@ -76,7 +81,8 @@ export function ServiceBookingPage() {
   const pageLoading = (bookingId && bookingRead.loading) || (serviceId && serviceRead.loading);
 
   async function submit() {
-    if (!service || !settings || !selection || busy) return;
+    if (!service || !settings || !selection || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError('');
     try {
@@ -89,9 +95,15 @@ export function ServiceBookingPage() {
           date: selectedDate,
           session: selection.session,
           expectedTime: selection.time,
+          requestId: requestIdFor(service.id, selectedDate, selection.session, selection.time),
         });
       }
       if (!id) throw new Error('The booking request could not be identified.');
+      if (!bookingId) showBookingPopup({
+        id: `service:${id}`,
+        title: 'Booking Request Submitted',
+        message: `${service.name} · ${formatServiceBookingDate(selectedDate)} at ${selection.time}. Awaiting provider confirmation.`,
+      }, user?.uid);
       setSubmitted({
         id,
         date: selectedDate,
@@ -102,6 +114,7 @@ export function ServiceBookingPage() {
     } catch (reason) {
       setError(serviceBookingError(reason));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }

@@ -25,6 +25,7 @@ const symbols: Record<string, ComponentProps<typeof SymbolView>['name']> = {
   pin: { ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' },
   check: { ios: 'checkmark', android: 'check', web: 'check' },
   close: { ios: 'xmark', android: 'close', web: 'close' },
+  trash: { ios: 'trash', android: 'delete', web: 'delete' },
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
   document: { ios: 'doc.text', android: 'description', web: 'description' },
   help: { ios: 'questionmark.circle', android: 'help_outline', web: 'help_outline' },

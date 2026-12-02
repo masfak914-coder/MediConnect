@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 
+import { useInAppPopups } from '@/components/InAppPopups';
 import { firebaseAuth } from '@/firebase/config';
 import { useFirestoreRead } from '@/hooks/useFirestoreRead';
+import { useHealthReminders } from '@/hooks/useHealthReminders';
 import { usePatientAuth } from '@/hooks/usePatientAuth';
 import {
   cancelAppointment as cancelSavedAppointment,
@@ -29,6 +31,7 @@ type PatientData = {
 type AppContextValue = ReturnType<typeof usePatientAuth> & Omit<PatientData, 'medicalRead'> & {
   appointments: Appointment[];
   notifications: AppNotification[];
+  healthReminders: ReturnType<typeof useHealthReminders>;
   reads: Record<'appointments' | 'notifications' | 'medicalRecords', PatientData['medicalRead']>;
   appointmentError: string;
   notificationError: string;
@@ -52,10 +55,15 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: PropsWithChildren) {
   const [storedData, setStoredData] = useState<{ uid: string; data: PatientData } | null>(null);
-  const clearPatientData = useCallback(() => setStoredData(null), []);
+  const { clearPopups } = useInAppPopups();
+  const clearPatientData = useCallback(() => {
+    setStoredData(null);
+    clearPopups();
+  }, [clearPopups]);
   const auth = usePatientAuth(clearPatientData);
   const { user } = auth;
   const uid = user?.uid;
+  const healthReminders = useHealthReminders(uid);
   const patientData = storedData && storedData.uid === uid ? storedData.data : emptyPatientData;
   const appointmentListener = useMemo(() => uid ? watchPatientAppointments(uid) : null, [uid]);
   const notificationListener = useMemo(() => uid ? watchNotifications(uid) : null, [uid]);
@@ -133,6 +141,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       ...auth,
       appointments: appointmentRead.value,
       notifications: notificationRead.value,
+      healthReminders,
       medicalRecords: patientData.medicalRecords,
       lastSupportRequestId: patientData.lastSupportRequestId,
       reads: { appointments: appointmentRead.status, notifications: notificationRead.status, medicalRecords: patientData.medicalRead },

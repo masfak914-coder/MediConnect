@@ -103,6 +103,8 @@ export type Appointment = {
   status: AppointmentStatus;
   createdAt: string;
   startsAt?: number;
+  endsAt?: number;
+  hiddenFromHistoryAt?: string;
   updatedAt?: string;
   cancelledAt?: string;
 };

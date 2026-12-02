@@ -30,7 +30,7 @@ const healthTips = [
 const faqs = [
   { id: 'booking', question: 'How do I book an appointment?', answer: 'Choose a doctor or service, select a date and time, then review and confirm the booking.' },
   { id: 'reschedule', question: 'Can I reschedule a booking?', answer: 'Yes. Open My appointments, choose Reschedule and select a new available date and time.' },
-  { id: 'reminders', question: 'How do reminders work?', answer: 'Appointment reminders are shown in the in-app notifications area in this demo.' },
+  { id: 'reminders', question: 'How do reminders work?', answer: 'Enable health reminders in Profile. A blue popup appears every five minutes while MediConnect stays active.' },
 ];
 
 const catalog = { doctors, hospitals, healthcareServices: services, healthTips, faqs };

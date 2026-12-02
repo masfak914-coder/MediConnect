@@ -15,6 +15,7 @@ import {
   isServiceBookingSelectionAllowed,
 } from '@/data/serviceBookingSchedule';
 import { firebaseAuth, firestore } from '@/firebase/config';
+import { matchesSavedBooking, writeBookingNotification } from '@/services/bookingNotifications';
 import { readServiceBookingSettings } from '@/services/serviceBookingSettings';
 import {
   firestoreRecordError,
@@ -31,6 +32,7 @@ type ServiceBookingInput = {
   date: string;
   session: ServiceBookingSession;
   expectedTime: string;
+  requestId?: string;
 };
 
 function isoDate(value: unknown) {
@@ -223,7 +225,7 @@ function readService(id: string, data: DocumentData | undefined): HealthService 
 
 export async function createServiceBooking(input: ServiceBookingInput) {
   const { db, uid } = activePatient();
-  const bookingRef = doc(collection(db, 'serviceBookings'));
+  const bookingRef = input.requestId ? doc(db, 'serviceBookings', input.requestId) : doc(collection(db, 'serviceBookings'));
   const serviceRef = doc(db, 'healthcareServices', input.serviceId);
   const settingsRef = doc(db, 'bookingSettings', 'services');
 
@@ -249,6 +251,20 @@ export async function createServiceBooking(input: ServiceBookingInput) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    writeBookingNotification(transaction, db, 'service', bookingRef.id, uid, {
+      name: service.name,
+      date: input.date,
+      time,
+    });
+  }).catch(async (error: unknown) => {
+    if (!input.requestId || !await matchesSavedBooking(bookingRef, {
+      patientId: uid,
+      serviceId: input.serviceId,
+      date: input.date,
+      time: input.expectedTime,
+      session: input.session,
+      status: 'Requested',
+    })) throw error;
   });
 
   if (firebaseAuth?.currentUser?.uid !== uid) throw firestoreReadError('unauthenticated', 'The active account changed.');

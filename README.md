@@ -154,7 +154,7 @@ Start with `npx expo start --go --clear`. Sign in with a test patient and verify
 | Booking preview | Read `doctors/{id}` and `hospitals/{hospitalId}` for doctor details and the fee. Availability comes from `src/data/bookingSchedule.ts`; rescheduling gets the doctor ID from the patient's appointment. |
 | Doctors, Wellness, and Help & support | Read `doctors`, `healthTips`, and `faqs` using the fields in [Phase 3 Firestore catalog](#phase-3-firestore-catalog). |
 
-The local rules allow public catalog reads and deny client catalog writes. Appointment reads and updates are restricted to the authenticated owner. New appointments and their shared, non-personal reservation records must be committed together; alerts remain server-write-only. Reservation reads reveal only occupied doctor/date/time combinations and require authentication. The private lists use Firestore's default single-field `patientId` indexes, and hospital specialist lists use the default index on `doctors.hospitalId`. The older `appointments(patientId, date)` composite index stays in `firestore.indexes.json` for earlier clients. [Rules and query constraints](https://firebase.google.com/docs/firestore/security/rules-query) · [Firestore indexes](https://firebase.google.com/docs/firestore/query-data/index-overview)
+The local rules allow public catalog reads and deny client catalog writes. Appointment reads and updates are restricted to the authenticated owner. The app commits each new doctor appointment, its reservation and its Alerts entry together. A lab or package request commits with its own Alerts entry. Reservation reads reveal only occupied doctor/date/time combinations and require authentication. The private lists use Firestore's default single-field `patientId` indexes, and hospital specialist lists use the default index on `doctors.hospitalId`. The older `appointments(patientId, date)` composite index stays in `firestore.indexes.json` for earlier clients. [Rules and query constraints](https://firebase.google.com/docs/firestore/security/rules-query) · [Firestore indexes](https://firebase.google.com/docs/firestore/query-data/index-overview)
 
 Run these commands to check the project's public read access and preview possible seed records.
 
@@ -261,6 +261,14 @@ node --test tests/service-booking.schedule.test.cjs tests/service-bookings.test.
 ```
 
 Use Firebase emulators or an approved test project to verify the rules and persistence across app restarts. Do not deploy the local rule changes without review and approval.
+
+## In-app popups and Firestore Alerts
+
+**Profile → Health Reminders – Every 5 Minutes** shows a blue popup after five active minutes and again every five active minutes. Returning from the background starts a fresh countdown. Turning the toggle off stops new reminders. The reminder works without a Firestore write.
+
+After Firestore saves a doctor booking, the popup shows the selected doctor, date and time. Lab and package bookings show **Booking Request Submitted** and indicate that provider confirmation is pending. Both use the same short-lived popup. The existing **Alerts** tab keeps its saved booking records and previous reminders.
+
+Use Expo Go on Android or iOS to test the popup. Keep MediConnect active for five minutes with health reminders enabled and confirm the popup disappears after about four seconds. Background and reopen the app to check that it waits a fresh five minutes. For booking tests, use a test patient in an approved test environment with the existing booking-alert rules. The local rules remove the unused permission to create new Firestore health reminders and preserve access to previously saved records.
 
 ## Important
 

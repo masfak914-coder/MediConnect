@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -18,13 +19,16 @@ import { AppointmentCard, formatDate } from '@/components/AppointmentCard';
 import { ConfirmationScreen } from '@/components/ConfirmationScreen';
 import { DoctorCard } from '@/components/DoctorCard';
 import { DoctorAvatar } from '@/components/DoctorAvatar';
+import { useInAppPopups } from '@/components/InAppPopups';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ServiceBookingCard } from '@/components/ServiceBookingCard';
 import { SectionHeading } from '@/components/SectionHeading';
+import { SwipeRemove } from '@/components/SwipeRemove';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { getServiceBookingTimestamp } from '@/data/serviceBookingSchedule';
 import { useApp } from '@/contexts/AppContext';
 import { useBookingClock, useDoctorAvailability, usePatientAppointment } from '@/hooks/useBooking';
+import { useBookingRequestId } from '@/hooks/useBookingRequestId';
 import { useServiceBookings } from '@/hooks/useServiceBooking';
 import { supportedConsultationTypes } from '@/data/bookingSchedule';
 import { authErrorMessage, isValidEmail, requestPasswordReset } from '@/services/auth';
@@ -34,8 +38,9 @@ import {
   useHospital, useHospitalDoctors, useHospitals,
 } from '@/hooks/useCatalog';
 import { resolveDoctorHospitals } from '@/services/doctors';
-import { appointmentStartsAt, describeBookingFailure } from '@/services/appointments';
+import { appointmentStartsAt, canHideAppointmentFromHistory, describeBookingFailure, hideAppointmentFromHistory } from '@/services/appointments';
 import { describeFirestoreReadError } from '@/services/firestoreRead';
+import { deleteNotification } from '@/services/notifications';
 import { cancelServiceBooking } from '@/services/serviceBookings';
 import type { Appointment, ConsultationType, HealthService, Hospital } from '@/types/models';
 
@@ -306,7 +311,7 @@ export function SearchResultsPage() {
   const serviceResults = serviceList.filter((item) => `${item.name} ${item.category} ${item.description}`.toLowerCase().includes(needle));
   const hasResults = doctorResults.length + hospitalResults.length + serviceResults.length > 0;
   return (
-    <ScreenContainer title="Search" subtitle="Find doctors, hospitals and healthcare services.">
+    <ScreenContainer title="Search" subtitle="Find doctors, hospitals and healthcare services." backTo="/(tabs)/(home)">
       <SearchInput value={search} onChangeText={setSearch} placeholder="Search care" />
       <CatalogFeedback
         loading={loadingDoctors || loadingHospitals || loadingServices}
@@ -407,7 +412,7 @@ export function HospitalsPage() {
   const needle = search.trim().toLowerCase();
   const results = hospitalList.filter((hospital) => `${hospital.name} ${hospital.city} ${hospital.address}`.toLowerCase().includes(needle));
   return (
-    <ScreenContainer title="Hospitals" subtitle="Find convenient healthcare locations.">
+    <ScreenContainer title="Hospitals" subtitle="Find convenient healthcare locations." backTo="/(tabs)/(home)">
       <SearchInput value={search} onChangeText={setSearch} placeholder="Search hospitals or area" />
       <CatalogFeedback loading={loading} error={error} retry={retry} emptyMessage={results.length ? undefined : hospitalList.length
         ? 'No hospitals match that search.'
@@ -479,7 +484,7 @@ export function ServicesPage() {
     && `${service.name} ${service.category} ${service.description}`.toLowerCase().includes(needle),
   );
   return (
-    <ScreenContainer title="Healthcare services" subtitle="Explore lab tests and health packages.">
+    <ScreenContainer title="Healthcare services" subtitle="Explore lab tests and health packages." backTo="/(tabs)/(home)">
       <SearchInput value={search} onChangeText={setSearch} placeholder="Search services" />
       <View style={styles.pillGroup}>{choices.map((choice) => <Chip key={choice.key} label={choice.label} selected={selected.key === choice.key} onPress={() => router.setParams({ category: choice.key })} />)}</View>
       <CatalogFeedback loading={loading} error={error} retry={retry} emptyMessage={results.length ? undefined : needle && serviceList.length
@@ -526,6 +531,8 @@ export function BookingPage() {
     || (params.serviceId !== undefined && !serviceId)
     || (params.appointmentId !== undefined && !appointmentId);
   const { user, bookAppointment } = useApp();
+  const { showBookingPopup } = useInAppPopups();
+  const requestIdFor = useBookingRequestId(user?.uid);
   const { value: existing, loading: loadingAppointment, error: appointmentError, retry: retryAppointment } = usePatientAppointment(appointmentId, user?.uid);
   const selectedDoctorId = appointmentId ? existing?.doctorId : doctorId;
   const selectedServiceId = appointmentId ? existing?.serviceId : serviceId;
@@ -584,8 +591,18 @@ export function BookingPage() {
         date: selection.date,
         time: selection.time,
         consultationType,
+        requestId: appointmentId ? undefined : requestIdFor(doctor.id, selection.date, selection.time, consultationType),
       }, appointmentId);
-      if (focused.current) router.replace({ pathname: '/booking/confirmed', params: { id } });
+      if (!appointmentId) showBookingPopup({
+        id: `appointment:${id}`,
+        title: 'Appointment Booked Successfully!',
+        message: `${doctor.name} · ${formatDate(selection.date)} at ${selection.time}`,
+      }, user?.uid);
+      if (focused.current) {
+        // Close the form and keep the tab navigator under the confirmation screen.
+        router.dismissTo('/bookings');
+        router.push({ pathname: '/booking/confirmed', params: { id } });
+      }
     } catch (error) {
       setSubmitError(describeBookingFailure(error));
       if (describeFirestoreReadError(error).code === 'failed-precondition'
@@ -618,7 +635,7 @@ export function BookingPage() {
   );
 
   return (
-    <ScreenContainer title={title} subtitle={[itemName, location].filter(Boolean).join(' · ')}>
+    <ScreenContainer title={title} subtitle={[itemName, location].filter(Boolean).join(' · ')} backTo={appointmentId ? '/bookings' : '/doctors'}>
       <CatalogFeedback loading={providerLoading} error={providerError} retry={retryProvider} />
       <CatalogFeedback loading={loadingHospital} error={hospitalError} retry={retryHospital} emptyMessage={doctor?.hospitalId && !hospital && !location ? 'Hospital information is unavailable.' : undefined} />
       <SectionHeading title="Select date" />
@@ -676,6 +693,7 @@ export function AppointmentsPage() {
   const { items: doctors } = useDoctors();
   const now = useBookingClock();
   const { upcoming, past } = splitAppointments(appointments, now);
+  const visiblePast = past.filter((appointment) => !appointment.hiddenFromHistoryAt || !canHideAppointmentFromHistory(appointment, now));
   const upcomingServiceBookings = serviceBookingRead.bookings.filter((booking) =>
     booking.status === 'Requested' && getServiceBookingTimestamp(booking.date, booking.time, booking.timezone) > now);
   const pastServiceBookings = serviceBookingRead.bookings.filter((booking) =>
@@ -721,32 +739,44 @@ export function AppointmentsPage() {
         </>
       ) : null}
       {appointments.length ? <SectionHeading title="Previous appointments" /> : null}
-      {past.map((appointment) => (
-        <AppointmentCard key={appointment.id} appointment={appointment} compact showDetails doctor={appointment.doctorId ? doctorsById.get(appointment.doctorId) : undefined} />
-      ))}
-      {reads.appointments === 'ready' && appointments.length > 0 && !past.length ? <EmptyState>Your previous appointments will appear here.</EmptyState> : null}
+      {visiblePast.map((appointment) => {
+        const card = <AppointmentCard key={appointment.id} appointment={appointment} compact showDetails doctor={appointment.doctorId ? doctorsById.get(appointment.doctorId) : undefined} />;
+        return canHideAppointmentFromHistory(appointment, now) ? (
+          <SwipeRemove key={appointment.id} label="Remove from History" title="Remove this appointment from history?"
+            message="This hides the appointment from your history and keeps the original booking record."
+            onRemove={() => hideAppointmentFromHistory(appointment.id)}>
+            {card}
+          </SwipeRemove>
+        ) : card;
+      })}
+      {reads.appointments === 'ready' && appointments.length > 0 && !visiblePast.length ? <EmptyState>Your previous appointments will appear here.</EmptyState> : null}
     </ScreenContainer>
   );
 }
 
 export function NotificationsPage() {
   const { notifications, reads, notificationError, retryNotifications } = useApp();
+  const { alertsOpenedFromPopup, clearPopupAlertsOrigin } = useInAppPopups();
+  useFocusEffect(useCallback(() => clearPopupAlertsOrigin, [clearPopupAlertsOrigin]));
   return (
-    <ScreenContainer title="Notifications" subtitle="Important updates about your care.">
+    <ScreenContainer title="Notifications" subtitle="Important updates about your care." backTo={alertsOpenedFromPopup ? '/(tabs)/(home)' : undefined}>
       <CatalogFeedback loading={reads.notifications === 'loading'} error={notificationError} retry={retryNotifications} emptyMessage={notifications.length ? undefined : 'No notifications yet.'} />
       {notifications.map((notice) => {
         const color = /^#[0-9a-f]{6}$/i.test(notice.color) ? notice.color : Colors.primary;
         const timestamp = new Date(notice.createdAt);
         return (
-          <View key={notice.id} style={[styles.noticeCard, !notice.isRead && styles.unreadCard]}>
-            <View style={styles.recordIcon}><AppIcon name={notice.icon} color={color} size={24} /></View>
-            <View style={styles.noticeCopy}>
-              <Text style={[styles.cardTitle, notice.isRead && styles.readTitle]}>{notice.title}</Text>
-              <Text style={styles.cardCopy}>{notice.message}</Text>
-              {Number.isFinite(timestamp.getTime()) ? <Text style={styles.caption}>{timestamp.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</Text> : null}
+          <SwipeRemove key={notice.id} label="Delete" title="Delete this notification?"
+            message="This permanently deletes the notification from your Alerts history." onRemove={() => deleteNotification(notice.id)}>
+            <View style={[styles.noticeCard, !notice.isRead && styles.unreadCard]}>
+              <View style={styles.recordIcon}><AppIcon name={notice.icon} color={color} size={24} /></View>
+              <View style={styles.noticeCopy}>
+                <Text style={[styles.cardTitle, notice.isRead && styles.readTitle]}>{notice.title}</Text>
+                <Text style={styles.cardCopy}>{notice.message}</Text>
+                {Number.isFinite(timestamp.getTime()) ? <Text style={styles.caption}>{timestamp.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</Text> : null}
+              </View>
+              {!notice.isRead ? <View accessible accessibilityLabel="Unread" style={styles.unreadDot} /> : null}
             </View>
-            {!notice.isRead ? <View accessible accessibilityLabel="Unread" style={styles.unreadDot} /> : null}
-          </View>
+          </SwipeRemove>
         );
       })}
     </ScreenContainer>
@@ -782,10 +812,28 @@ export function ProfilePage() {
       <ProfileRow icon="document" label="Medical history" onPress={() => router.push('/medical-history')} />
       <ProfileRow icon="calendar" label="Appointment history" onPress={() => router.navigate({ pathname: '/bookings', params: { section: 'history' } })} />
       <ProfileRow icon="bell" label="Notifications" onPress={() => router.navigate('/alerts')} />
+      <HealthReminderToggle />
       <ProfileRow icon="help" label="Help & support" onPress={() => router.push('/support')} />
       {error ? <ErrorMessage>{error}</ErrorMessage> : null}
       <ProfileRow icon="logout" label={busy ? 'Logging out…' : 'Log out'} destructive disabled={busy} onPress={() => void logout()} />
     </ScreenContainer>
+  );
+}
+
+function HealthReminderToggle() {
+  const { healthReminders: { enabled, busy, error, changeEnabled } } = useApp();
+  const label = 'Health Reminders – Every 5 Minutes';
+
+  return (
+    <>
+      <View style={styles.profileRow}>
+        <AppIcon name="bell" color={Colors.primary} size={19} />
+        <Text style={styles.profileRowText}>{label}</Text>
+        <Switch accessibilityLabel={label} value={enabled} disabled={busy}
+          onValueChange={(next) => void changeEnabled(next)} />
+      </View>
+      {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+    </>
   );
 }
 
@@ -856,7 +904,7 @@ export function MedicalHistoryPage() {
     }
   }
   return (
-    <ScreenContainer title="Medical history" subtitle="Your personal health records.">
+    <ScreenContainer title="Medical history" subtitle="Your personal health records." backTo="/profile">
       <View style={styles.infoPanel}>
         <Text style={styles.cardTitle}>Private information</Text>
         <Text style={styles.cardCopy}>Only your authorised account can view these records.</Text>
@@ -908,7 +956,7 @@ export function WellnessPage() {
   const tips = items.filter((item) => !item.featuredOnHome || item.featured);
   const featured = tips.find((item) => item.featured);
   return (
-    <ScreenContainer title="Health and wellness" subtitle="Helpful information for everyday care.">
+    <ScreenContainer title="Health and wellness" subtitle="Helpful information for everyday care." backTo="/(tabs)/(home)">
       {featured ? (
         <View style={styles.wellnessHero}>
           <Text style={styles.wellnessTitle}>{featured.title}</Text>
@@ -951,7 +999,7 @@ export function SupportPage() {
     }
   }
   return (
-    <ScreenContainer title="Health and support" subtitle="Useful information when you need it.">
+    <ScreenContainer title="Health and support" subtitle="Useful information when you need it." backTo="/(tabs)/(home)">
       <View style={styles.infoPanel}>
         <Text style={styles.cardTitle}>Wellness tips</Text>
         <Text style={styles.cardCopy}>Practical advice for everyday health.</Text>
@@ -1006,8 +1054,8 @@ export function BookingConfirmedPage() {
       ) : null}
     >
       {error ? <AppButton variant="secondary" onPress={retry}>Retry</AppButton> : null}
-      <AppButton onPress={() => router.replace('/bookings')}>View My Appointments</AppButton>
-      <AppButton variant="secondary" onPress={() => router.replace('/(tabs)/(home)')}>Back to Home</AppButton>
+      <AppButton onPress={() => router.dismissTo('/bookings')}>View My Appointments</AppButton>
+      <AppButton variant="secondary" onPress={() => router.dismissTo('/(tabs)/(home)')}>Back to Home</AppButton>
     </ConfirmationScreen>
   );
 }
